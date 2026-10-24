@@ -1,6 +1,13 @@
 .PHONY: help build test test-full format release publish-release push-and-publish docker-build clean version
 
 BOT_NAME := bridge_lite
+# The OTP release is `bridge_lite_bot` (mix.exs `default_release`), so the tarball inside
+# `_build/prod/rel` is that directory -- using BOT_NAME here made `make publish-release`
+# die at `tar: bridge_lite: Cannot stat` and its version line never matched `version:`
+# in mix.exs at all (it looked for an `@version` attribute). Both were measured
+# 2026-10-24 while fixing the ConfigLoader gap; the last artifact this target produced
+# was v0.1.0 in May, so the drift has been silent for months.
+RELEASE_NAME := bridge_lite_bot
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -29,15 +36,15 @@ publish-release: release ## Build, package, and publish to GitHub
 	@echo "==============================================="
 	@echo ""
 	@set -e; \
-	VERSION=$$(sed -n 's/^.*@version[[:space:]]*"\([^"]*\)".*/\1/p' mix.exs | head -n 1); \
+	VERSION=$$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\([^"]*\)".*/\1/p' mix.exs | head -n 1); \
 	if [ -z "$$VERSION" ]; then \
 		echo "Failed to resolve version from mix.exs"; \
 		exit 1; \
 	fi; \
-	TARBALL=$(BOT_NAME)-$$VERSION.tar.gz; \
+	TARBALL=$(RELEASE_NAME)-$$VERSION.tar.gz; \
 	echo "Version: $$VERSION"; \
 	echo "Creating release tarball..."; \
-	tar -czf "$$TARBALL" -C _build/prod/rel $(BOT_NAME)/; \
+	tar -czf "$$TARBALL" -C _build/prod/rel $(RELEASE_NAME)/; \
 	echo "✓ Tarball created: $$TARBALL"; \
 	echo ""; \
 	echo "Creating GitHub release v$$VERSION..."; \

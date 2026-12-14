@@ -16,6 +16,7 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
   alias BotArmyLibraryRuntime.NATS.Connection
   alias BotArmyLibraryRuntime.NATS.Publisher
   alias BotArmyLibraryRuntime.NATS.Reply
+  alias BotArmyLibraryRuntime.NATS.Requirements
 
   @reconnect_delay_ms 5_000
   @request_timeout 5_000
@@ -33,6 +34,55 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
     "bridge.world.snapshot",
     "bridge.logs.search"
   ]
+
+  # The fields each door cannot answer without. One table, keyed by subject, read by BOTH
+  # the refusal and the advertised contract — a sentence written per door drifts the moment
+  # a second door copies it.
+  @requires %{
+    "bridge.task.create" => ["title"],
+    "bridge.task.list" => [],
+    "bridge.task.get" => ["task_id"],
+    "bridge.task.search" => ["query"],
+    "bridge.task.update" => ["task_id"],
+    "bridge.task.complete" => ["task_id"],
+    "bridge.project.create" => ["name"],
+    "bridge.project.list" => [],
+    "bridge.project.update" => ["schema_version", "project_id"],
+    "bridge.world.snapshot" => [],
+    "bridge.logs.search" => []
+  }
+
+  # A row for a subject this bot does not answer is a contract with nobody, and it would be
+  # advertised as such. The two lists are compared at compile time so the omission fails the
+  # build instead of a caller.
+  rows_without_subject = Map.keys(@requires) -- @subjects
+
+  if rows_without_subject != [] do
+    raise "@requires names subjects this bot does not answer: #{inspect(rows_without_subject)}"
+  end
+
+  @doc "The subject list this bot answers, each door carrying the fields it needs."
+  def subjects,
+    do:
+      Enum.map(
+        @subjects,
+        &%{subject: &1, type: :request_reply, required: Requirements.required(@requires, &1)}
+      )
+
+  @doc "The fields a door cannot answer without (empty for a door that needs none)."
+  def required_fields(subject), do: Requirements.required(@requires, subject)
+
+  @doc false
+  # The refusal a door gives when a field it needs is absent, or its own sentence when the
+  # field was given but wrong. Pure and public so a test can read it without a broker.
+  def refuse_or_invalid(subject, params, sentence, code) do
+    required = Requirements.required(@requires, subject)
+
+    case Requirements.missing(params, required) do
+      [] -> Reply.error(sentence, code)
+      missing -> Requirements.refuse(subject, required, missing)
+    end
+  end
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -126,7 +176,20 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
           reply(msg, Reply.error(inspect(reason), :upstream_error))
       end
     else
-      _ -> reply(msg, Reply.error("title required", :validation_error))
+      # An unparseable body is a JSON problem, not a missing field.
+      {:error, _reason} ->
+        reply(msg, Reply.error("invalid JSON or not an object", :validation_error))
+
+      _ ->
+        reply(
+          msg,
+          refuse_or_invalid(
+            "bridge.task.create",
+            payload_or_empty(msg.body),
+            "title required",
+            :validation_error
+          )
+        )
     end
   end
 
@@ -191,7 +254,20 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
           fallback_task_search(msg, query, limit, offset)
       end
     else
-      _ -> reply(msg, Reply.error("query required", :validation_error))
+      # An unparseable body is a JSON problem, not a missing field.
+      {:error, _reason} ->
+        reply(msg, Reply.error("invalid JSON or not an object", :validation_error))
+
+      _ ->
+        reply(
+          msg,
+          refuse_or_invalid(
+            "bridge.task.search",
+            payload_or_empty(msg.body),
+            "query required",
+            :validation_error
+          )
+        )
     end
   end
 
@@ -209,7 +285,20 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
           reply(msg, Reply.error(inspect(reason), :upstream_error))
       end
     else
-      _ -> reply(msg, Reply.error("task_id required", :validation_error))
+      # An unparseable body is a JSON problem, not a missing field.
+      {:error, _reason} ->
+        reply(msg, Reply.error("invalid JSON or not an object", :validation_error))
+
+      _ ->
+        reply(
+          msg,
+          refuse_or_invalid(
+            "bridge.task.get",
+            payload_or_empty(msg.body),
+            "task_id required",
+            :validation_error
+          )
+        )
     end
   end
 
@@ -242,7 +331,20 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
           reply(msg, Reply.error(inspect(reason), :upstream_error))
       end
     else
-      _ -> reply(msg, Reply.error("task_id required", :validation_error))
+      # An unparseable body is a JSON problem, not a missing field.
+      {:error, _reason} ->
+        reply(msg, Reply.error("invalid JSON or not an object", :validation_error))
+
+      _ ->
+        reply(
+          msg,
+          refuse_or_invalid(
+            "bridge.task.update",
+            payload_or_empty(msg.body),
+            "task_id required",
+            :validation_error
+          )
+        )
     end
   end
 
@@ -258,7 +360,20 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
           reply(msg, Reply.error(inspect(reason), :upstream_error))
       end
     else
-      _ -> reply(msg, Reply.error("task_id required", :validation_error))
+      # An unparseable body is a JSON problem, not a missing field.
+      {:error, _reason} ->
+        reply(msg, Reply.error("invalid JSON or not an object", :validation_error))
+
+      _ ->
+        reply(
+          msg,
+          refuse_or_invalid(
+            "bridge.task.complete",
+            payload_or_empty(msg.body),
+            "task_id required",
+            :validation_error
+          )
+        )
     end
   end
 
@@ -279,7 +394,20 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
           reply(msg, Reply.error(inspect(reason), :upstream_error))
       end
     else
-      _ -> reply(msg, Reply.error("name required", :validation_error))
+      # An unparseable body is a JSON problem, not a missing field.
+      {:error, _reason} ->
+        reply(msg, Reply.error("invalid JSON or not an object", :validation_error))
+
+      _ ->
+        reply(
+          msg,
+          refuse_or_invalid(
+            "bridge.project.create",
+            payload_or_empty(msg.body),
+            "name required",
+            :validation_error
+          )
+        )
     end
   end
 
@@ -324,7 +452,15 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
         reply(msg, Reply.error(reason, :validation_error))
 
       _ ->
-        reply(msg, Reply.error("schema_version 1.0 and project_id required", :validation_error))
+        reply(
+          msg,
+          refuse_or_invalid(
+            "bridge.project.update",
+            payload_or_empty(msg.body),
+            "schema_version must be 1.0 and project_id must be a non-empty string",
+            :validation_error
+          )
+        )
     end
   end
 
@@ -524,9 +660,23 @@ defmodule BotArmyBridgeLite.BridgeConsumer do
       # name raised FunctionClauseError on every reply — found 2026-09-09
       # when bridge.logs.search became the first subject to exercise it).
       case GenServer.call(Connection, :get_connection) do
-        {:ok, conn} -> Gnat.pub(conn, msg.reply_to, body)
-        {:error, reason} -> Logger.warning("[BridgeLite] no NATS conn for reply: #{inspect(reason)}")
+        {:ok, conn} ->
+          Gnat.pub(conn, msg.reply_to, body)
+
+        {:error, reason} ->
+          Logger.warning("[BridgeLite] no NATS conn for reply: #{inspect(reason)}")
       end
+    end
+  end
+
+  # `with`'s `else` branch cannot see the bindings its clauses made, so the payload a
+  # refusal must describe is read again from the body. A body that will not decode is an
+  # empty map: it names no fields and blames nobody.
+  @doc false
+  def payload_or_empty(body) do
+    case decode_json(body) do
+      {:ok, params} -> params
+      _other -> %{}
     end
   end
 

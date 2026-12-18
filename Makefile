@@ -9,8 +9,6 @@ BOT_NAME := bridge_lite
 # was v0.1.0 in May, so the drift has been silent for months.
 RELEASE_NAME := bridge_lite_bot
 
-help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 build: ## Compile the project
 	mix deps.get && mix compile
